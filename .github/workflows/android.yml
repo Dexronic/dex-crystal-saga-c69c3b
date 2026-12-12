@@ -1,0 +1,53 @@
+name: Build Android app
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.7"
+
+      - name: Render the launcher icon and splash from the logo
+        run: |
+          set -e
+          command -v convert >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick; }
+          BG="#0E0F14"
+          make_icon() {
+            mkdir -p "app/src/main/res/mipmap-$1"
+            convert assets/logo.png -background "$BG" -resize "$2x$2" -gravity center -extent "$2x$2" "app/src/main/res/mipmap-$1/ic_launcher.png"
+          }
+          make_icon mdpi 48
+          make_icon hdpi 72
+          make_icon xhdpi 96
+          make_icon xxhdpi 144
+          make_icon xxxhdpi 192
+          mkdir -p app/src/main/res/mipmap-xxxhdpi app/src/main/res/drawable-nodpi
+          convert assets/logo.png -background none -resize 264x264 -gravity center -extent 432x432 app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+          convert assets/logo.png -background none -resize 384x384 -gravity center -extent 384x384 app/src/main/res/drawable-nodpi/splash_logo.png
+
+      - name: Build the APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Publish the APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          make_latest: true
+          files: app/build/outputs/apk/release/app-release.apk
